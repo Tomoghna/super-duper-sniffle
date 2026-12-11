@@ -34,6 +34,7 @@ const serviceTargets = [
   { prefix: "/api/member/payments", url: process.env.BILLING_SERVICE_URL },
   { prefix: "/api/member/", url: process.env.MEMBER_PORTAL_SERVICE_URL },
   { prefix: "/api/admin/announcements", url: process.env.MEMBER_PORTAL_SERVICE_URL },
+  { prefix: "/api/admin/notifications", url: process.env.MEMBER_PORTAL_SERVICE_URL },
   { prefix: "/api/members", url: process.env.MEMBERS_SERVICE_URL },
   { prefix: "/api/plans", url: process.env.MEMBERS_SERVICE_URL },
   { prefix: "/api/attendance", url: process.env.ATTENDANCE_SERVICE_URL },

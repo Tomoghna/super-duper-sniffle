@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAppTheme } from "../theme.js";
 
-export default function AppHeader({ onAddMember, onToggleTheme, onLogout, isDark }) {
+export default function AppHeader({ onAddMember, onNotifications, notificationCount = 0, onToggleTheme, onLogout, isDark }) {
   const { colors } = useAppTheme();
   const styles = makeStyles(colors);
   const iconProgress = useRef(new Animated.Value(isDark ? 1 : 0)).current;
@@ -29,6 +29,19 @@ export default function AppHeader({ onAddMember, onToggleTheme, onLogout, isDark
         </View>
       </View>
       <View style={styles.actions}>
+        <Pressable
+          onPress={onNotifications}
+          style={styles.notificationButton}
+          accessibilityRole="button"
+          accessibilityLabel={`Admin notifications, ${notificationCount} unread`}
+        >
+          <Text style={styles.notificationGlyph}>🔔</Text>
+          {notificationCount > 0 && (
+            <View style={styles.notificationBadge}>
+              <Text style={styles.notificationBadgeText}>{notificationCount > 9 ? "9+" : notificationCount}</Text>
+            </View>
+          )}
+        </Pressable>
         <Pressable onPress={onLogout} style={styles.logoutButton} accessibilityRole="button" accessibilityLabel="Sign out">
           <Text style={styles.logoutText}>Sign out</Text>
         </Pressable>
@@ -71,6 +84,10 @@ function makeStyles(colors) {
     borderBottomColor: colors.line,
   },
   actions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  notificationButton: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.line, borderRadius: 11, backgroundColor: colors.surfaceAlt },
+  notificationGlyph: { color: colors.ink, fontSize: 18, fontWeight: "700" },
+  notificationBadge: { position: "absolute", top: -4, right: -5, minWidth: 15, height: 15, alignItems: "center", justifyContent: "center", paddingHorizontal: 3, borderRadius: 8, backgroundColor: colors.danger },
+  notificationBadgeText: { color: "#fff", fontSize: 7, fontWeight: "800" },
   brand: { flexDirection: "row", alignItems: "center" },
   brandName: { color: colors.ink, fontSize: 14, fontWeight: "800", letterSpacing: -0.5 },
   brandCaption: { color: colors.muted, fontSize: 9, letterSpacing: 1.3, marginTop: 2 },

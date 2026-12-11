@@ -32,7 +32,7 @@ export default function SetMemberPasswordModal({ memberName, visible, onClose, o
   }
 
   return (
-    <ModalFrame visible={visible} onClose={onClose} eyebrow="MEMBER APP ACCESS" title="Set temporary password">
+    <ModalFrame visible={visible} onClose={onClose} eyebrow="ACCOUNT ACCESS" title="Set temporary password">
       <Text style={styles.fieldLabel}>{memberName} will use this with their email to sign in.</Text>
       <TextInput
         value={password}

@@ -9,7 +9,7 @@ import SectionCard from "../components/SectionCard.jsx";
 import StatCard from "../components/StatCard.jsx";
 import { useAppTheme } from "../theme.js";
 
-export default function DashboardScreen({ members, attendance, payments, onNavigate }) {
+export default function DashboardScreen({ members, attendance, payments, notifications = [], onReadNotification, onNavigate }) {
   const { colors } = useAppTheme();
   const styles = makeStyles(colors);
   const activeCount = members.filter((member) => !["Expired", "Suspended"].includes(getMemberStatus(member))).length;
@@ -34,6 +34,7 @@ export default function DashboardScreen({ members, attendance, payments, onNavig
     && payment.date.getMonth() === now.getMonth()
     && payment.date.getFullYear() === now.getFullYear())
     .reduce((total, payment) => total + payment.amount, 0);
+  const unreadNotifications = notifications.filter((item) => !item.readAt).length;
 
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -44,6 +45,23 @@ export default function DashboardScreen({ members, attendance, payments, onNavig
         <StatCard label="Renewals soon" value={expiringCount} note="Within 30 days" icon="↻" tone="peach" expandable />
         <StatCard label="Collected this month" value={formatCurrency(revenue)} note="Paid transactions" icon="₹" tone="lilac" expandable />
       </View>
+      <SectionCard title="Activity notifications" action={`${unreadNotifications} UNREAD`}>
+        {notifications.slice(0, 8).map((notification) => (
+          <View key={notification.id} style={[styles.notificationRow, !notification.readAt && styles.unreadNotification]}>
+            <View style={styles.notificationCopy}>
+              <Text style={styles.notificationTitle}>{notification.title}</Text>
+              <Text style={styles.notificationBody}>{notification.body}</Text>
+              <Text style={styles.notificationDate}>{formatDate(new Date(notification.createdAt), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</Text>
+            </View>
+            {!notification.readAt && (
+              <Pressable onPress={() => onReadNotification(notification.id)} accessibilityRole="button">
+                <Text style={styles.readAction}>Mark read</Text>
+              </Pressable>
+            )}
+          </View>
+        ))}
+        {!notifications.length && <Text style={styles.noNotifications}>Payment and attendance alerts will appear here.</Text>}
+      </SectionCard>
       <SectionCard title="Weekly attendance" action="LAST 7 DAYS">
         <View style={styles.chart}>
           {weekDays.map((day, index) => (
@@ -87,6 +105,14 @@ function makeStyles(colors) {
   chartLabel: { color: colors.subtle, fontSize: 10 },
   linkButton: { paddingTop: 12, alignItems: "center" },
   linkText: { color: colors.accentStrong, fontSize: 11, fontWeight: "700" },
+  notificationRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  unreadNotification: { backgroundColor: colors.surfaceAlt },
+  notificationCopy: { flex: 1 },
+  notificationTitle: { color: colors.ink, fontSize: 10, fontWeight: "700" },
+  notificationBody: { color: colors.muted, fontSize: 9, lineHeight: 14, marginTop: 3 },
+  notificationDate: { color: colors.subtle, fontSize: 8, marginTop: 4 },
+  readAction: { color: colors.accentStrong, fontSize: 9, fontWeight: "700" },
+  noNotifications: { color: colors.muted, fontSize: 10, paddingVertical: 7 },
   quickLinks: { flexDirection: "row", gap: 10, marginBottom: 14 },
   quickLink: { flex: 1, padding: 14, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   quickIcon: { color: colors.accentStrong, fontSize: 17, fontWeight: "700" },

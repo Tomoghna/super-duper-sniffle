@@ -8,11 +8,11 @@ import multer from "multer";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
 import {
-  requireAdmin,
   requireServiceToken,
   validateJwtEnvironment,
   validateServiceTokenEnvironment,
 } from "../../shared/auth.js";
+import { requireActiveStaff, requireCurrentAdministrator } from "../../shared/active-auth.js";
 import { pool } from "../../shared/db.js";
 import { asyncRoute, errorHandler, HttpError, notFoundHandler } from "../../shared/http.js";
 import {
@@ -71,6 +71,8 @@ const extensionSchema = z.object({
   planName: z.string().min(1).max(50),
   durationMonths: z.number().int().positive().max(1200),
 });
+const memberRoleSchema = z.object({ role: z.enum(["admin", "trainer", "member"]) });
+const uuidSchema = z.string().uuid();
 const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 app.use(helmet());
@@ -79,12 +81,12 @@ app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (req, res) => res.json({ status: "ok", service: "members" }));
 
-app.get("/members", requireAdmin, asyncRoute(async (req, res) => {
-  const { rows } = await pool.query(`${memberSelect} ORDER BY m.joined_at DESC`);
+app.get("/members", requireActiveStaff, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query(`${memberSelect} WHERE m.archived_at IS NULL ORDER BY m.joined_at DESC`);
   return res.json(rows.map(memberDto));
 }));
 
-app.post("/members", requireAdmin, memberPhotos, asyncRoute(async (req, res) => {
+app.post("/members", requireActiveStaff, memberPhotos, asyncRoute(async (req, res) => {
   let submittedMember;
   try {
     submittedMember = JSON.parse(req.body.member || "");
@@ -107,6 +109,11 @@ app.post("/members", requireAdmin, memberPhotos, asyncRoute(async (req, res) => 
       [member.plan],
     );
     if (!planResult.rows[0]) throw new HttpError(400, "Choose an available membership plan.");
+    const staffAccount = await client.query(
+      "SELECT id FROM identity.admin_users WHERE email = $1",
+      [member.email.toLowerCase()],
+    );
+    if (staffAccount.rowCount) throw new HttpError(409, "This email is already used by a staff account.");
 
     const memberId = randomUUID();
     const photoFiles = [
@@ -181,18 +188,121 @@ app.post("/members", requireAdmin, memberPhotos, asyncRoute(async (req, res) => 
   }
 }));
 
-app.patch("/members/:memberId/password", requireAdmin, asyncRoute(async (req, res) => {
+app.patch("/members/:memberId/role", requireCurrentAdministrator, asyncRoute(async (req, res) => {
+  const memberId = uuidSchema.parse(req.params.memberId).toLowerCase();
+  const { role } = memberRoleSchema.parse(req.body);
+  if (memberId === req.admin.id && role !== "admin") {
+    throw new HttpError(409, "You cannot remove your own administrator role.");
+  }
+
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query("BEGIN");
+    transactionOpen = true;
+    const memberResult = await client.query(
+      `SELECT id, email, password_hash
+       FROM members.members
+       WHERE id = $1 AND archived_at IS NULL
+       FOR UPDATE`,
+      [memberId],
+    );
+    const member = memberResult.rows[0];
+    if (!member) throw new HttpError(404, "Member not found.");
+    if (!member.password_hash) throw new HttpError(409, "Set a member-app password before assigning a role.");
+
+    await client.query(
+      `INSERT INTO identity.admin_users (id, email, password_hash, role)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE
+       SET email = EXCLUDED.email, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role`,
+      [member.id, member.email, member.password_hash, role],
+    );
+    await client.query(
+      "UPDATE members.members SET account_role = $2 WHERE id = $1",
+      [memberId, role],
+    );
+
+    const updatedMember = await getMemberById(client, memberId);
+    await client.query("COMMIT");
+    transactionOpen = false;
+    return res.json(updatedMember);
+  } catch (error) {
+    if (transactionOpen) await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.delete("/members/:memberId", requireCurrentAdministrator, asyncRoute(async (req, res) => {
+  const memberId = uuidSchema.parse(req.params.memberId);
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query("BEGIN");
+    transactionOpen = true;
+    const memberResult = await client.query(
+      `SELECT account_role FROM members.members
+       WHERE id = $1 AND archived_at IS NULL
+       FOR UPDATE`,
+      [memberId],
+    );
+    const member = memberResult.rows[0];
+    if (!member) throw new HttpError(404, "Member not found.");
+    if (member.account_role !== "member") {
+      throw new HttpError(409, "Change this account to Member before archiving it.");
+    }
+
+    await client.query(
+      "UPDATE members.members SET archived_at = NOW(), password_hash = NULL WHERE id = $1",
+      [memberId],
+    );
+    await client.query(
+      "UPDATE identity.admin_users SET password_hash = $2 WHERE id = $1",
+      [memberId, await bcrypt.hash(randomUUID(), 12)],
+    );
+    await client.query("COMMIT");
+    transactionOpen = false;
+    return res.json({ archived: true, memberId });
+  } catch (error) {
+    if (transactionOpen) await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.patch("/members/:memberId/password", requireActiveStaff, asyncRoute(async (req, res) => {
   const body = z.object({ password: z.string().min(12).max(200) }).parse(req.body);
   const passwordHash = await bcrypt.hash(body.password, 12);
-  const result = await pool.query(
-    "UPDATE members.members SET password_hash = $2 WHERE id = $1 RETURNING id",
-    [req.params.memberId, passwordHash],
-  );
-  if (!result.rowCount) throw new HttpError(404, "Member not found.");
+  const memberId = uuidSchema.parse(req.params.memberId);
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query("BEGIN");
+    transactionOpen = true;
+    const result = await client.query(
+      "UPDATE members.members SET password_hash = $2 WHERE id = $1 AND archived_at IS NULL RETURNING id",
+      [memberId, passwordHash],
+    );
+    if (!result.rowCount) throw new HttpError(404, "Member not found.");
+    await client.query(
+      "UPDATE identity.admin_users SET password_hash = $2 WHERE id = $1",
+      [memberId, passwordHash],
+    );
+    await client.query("COMMIT");
+    transactionOpen = false;
+  } catch (error) {
+    if (transactionOpen) await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
   return res.json({ updated: true });
 }));
 
-app.get("/members/:memberId/photos/:kind", requireAdmin, asyncRoute(async (req, res) => {
+app.get("/members/:memberId/photos/:kind", requireActiveStaff, asyncRoute(async (req, res) => {
   const { memberId, kind } = req.params;
   if (!["passport", "aadhaar"].includes(kind)) throw new HttpError(404, "Photo not found.");
   const { rows } = await pool.query(
@@ -212,29 +322,29 @@ app.get("/members/:memberId/photos/:kind", requireAdmin, asyncRoute(async (req, 
   return res.send(contents);
 }));
 
-app.patch("/members/:memberId/suspend", requireAdmin, asyncRoute(async (req, res) => {
+app.patch("/members/:memberId/suspend", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `UPDATE members.members
      SET suspended_at = NOW()
-     WHERE id = $1 AND suspended_at IS NULL AND expires_at > NOW()
+     WHERE id = $1 AND archived_at IS NULL AND suspended_at IS NULL AND expires_at > NOW()
      RETURNING id`,
     [req.params.memberId],
   );
   if (!rows[0]) {
-    const exists = await pool.query("SELECT id FROM members.members WHERE id = $1", [req.params.memberId]);
+    const exists = await pool.query("SELECT id FROM members.members WHERE id = $1 AND archived_at IS NULL", [req.params.memberId]);
     if (!exists.rowCount) throw new HttpError(404, "Member not found.");
     throw new HttpError(409, "This membership cannot be suspended.");
   }
   return res.json(await getMemberById(pool, req.params.memberId));
 }));
 
-app.patch("/members/:memberId/restore", requireAdmin, asyncRoute(async (req, res) => {
+app.patch("/members/:memberId/restore", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    "UPDATE members.members SET suspended_at = NULL WHERE id = $1 AND suspended_at IS NOT NULL RETURNING id",
+    "UPDATE members.members SET suspended_at = NULL WHERE id = $1 AND archived_at IS NULL AND suspended_at IS NOT NULL RETURNING id",
     [req.params.memberId],
   );
   if (!rows[0]) {
-    const exists = await pool.query("SELECT id FROM members.members WHERE id = $1", [req.params.memberId]);
+    const exists = await pool.query("SELECT id FROM members.members WHERE id = $1 AND archived_at IS NULL", [req.params.memberId]);
     if (!exists.rowCount) throw new HttpError(404, "Member not found.");
     throw new HttpError(409, "This membership is not suspended.");
   }
@@ -277,7 +387,7 @@ app.post("/internal/members/:memberId/extend", requireServiceToken, asyncRoute(a
         `UPDATE members.members
          SET plan_name = $2,
              expires_at = GREATEST(expires_at, NOW()) + ($3::int * INTERVAL '1 month')
-         WHERE id = $1
+         WHERE id = $1 AND archived_at IS NULL
          RETURNING id`,
         [req.params.memberId, extension.planName, extension.durationMonths],
       );
@@ -296,12 +406,12 @@ app.post("/internal/members/:memberId/extend", requireServiceToken, asyncRoute(a
   }
 }));
 
-app.get("/plans", requireAdmin, asyncRoute(async (req, res) => {
+app.get("/plans", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM members.plans ORDER BY duration_months, name");
   return res.json(rows.map(planDto));
 }));
 
-app.post("/plans", requireAdmin, asyncRoute(async (req, res) => {
+app.post("/plans", requireActiveStaff, asyncRoute(async (req, res) => {
   const plan = planSchema.parse(req.body);
   const { rows } = await pool.query(
     `INSERT INTO members.plans (name, price, duration_months, description)
@@ -312,7 +422,7 @@ app.post("/plans", requireAdmin, asyncRoute(async (req, res) => {
   return res.status(201).json(planDto(rows[0]));
 }));
 
-app.patch("/plans/:planName", requireAdmin, asyncRoute(async (req, res) => {
+app.patch("/plans/:planName", requireActiveStaff, asyncRoute(async (req, res) => {
   const plan = planSchema.parse(req.body);
   const { rows } = await pool.query(
     `UPDATE members.plans
@@ -325,7 +435,7 @@ app.patch("/plans/:planName", requireAdmin, asyncRoute(async (req, res) => {
   return res.json(planDto(rows[0]));
 }));
 
-app.delete("/plans/:planName", requireAdmin, asyncRoute(async (req, res) => {
+app.delete("/plans/:planName", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query("DELETE FROM members.plans WHERE name = $1 RETURNING name", [req.params.planName]);
   if (!rows[0]) throw new HttpError(404, "Plan not found.");
   return res.json({ removed: rows[0].name });
@@ -340,7 +450,7 @@ const memberSelect = `SELECT m.*,
   FROM members.members m`;
 
 async function getMemberById(database, memberId) {
-  const { rows } = await database.query(`${memberSelect} WHERE m.id = $1`, [memberId]);
+  const { rows } = await database.query(`${memberSelect} WHERE m.id = $1 AND m.archived_at IS NULL`, [memberId]);
   return rows[0] ? memberDto(rows[0]) : null;
 }
 
@@ -354,6 +464,8 @@ function memberDto(row) {
     joined: row.joined_at,
     expires: row.expires_at,
     suspendedAt: row.suspended_at,
+    role: row.account_role || "member",
+    archivedAt: row.archived_at,
     passportPhotoUrl: row.passport_photo_id ? `/api/members/${row.id}/photos/passport` : null,
     aadhaarPhotoUrl: row.aadhaar_photo_id ? `/api/members/${row.id}/photos/aadhaar` : null,
     dateOfBirth: row.date_of_birth,

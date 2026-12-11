@@ -8,9 +8,9 @@ import { z } from "zod";
 import {
   createAdminToken,
   createMemberToken,
-  requireAdmin,
   validateJwtEnvironment,
 } from "../../shared/auth.js";
+import { requireActiveStaff } from "../../shared/active-auth.js";
 import { pool } from "../../shared/db.js";
 import { asyncRoute, errorHandler, notFoundHandler } from "../../shared/http.js";
 
@@ -43,18 +43,34 @@ app.post("/auth/login", loginLimiter, asyncRoute(async (req, res) => {
     [email],
   );
   const user = rows[0];
-  if (user && await bcrypt.compare(credentials.password, user.password_hash)) {
-    const token = createAdminToken(user);
-    return res.json({ token, user: { id: user.id, email: user.email, role: user.role } });
+  if (user) {
+    if (!(await bcrypt.compare(credentials.password, user.password_hash))) {
+      return res.status(401).json({ error: "Email or password is incorrect." });
+    }
+    const token = user.role === "member" ? createMemberToken(user) : createAdminToken(user);
+    return res.json({
+      token,
+      user: {
+        id: user.id,
+        memberId: user.role === "member" ? user.id : undefined,
+        email: user.email,
+        role: user.role,
+      },
+    });
   }
 
   const memberResult = await pool.query(
-    "SELECT id, email, password_hash FROM members.members WHERE email = $1 AND password_hash IS NOT NULL",
+    `SELECT id, email, password_hash, account_role
+     FROM members.members
+     WHERE email = $1 AND password_hash IS NOT NULL AND archived_at IS NULL`,
     [email],
   );
   const member = memberResult.rows[0];
   if (!member || !(await bcrypt.compare(credentials.password, member.password_hash))) {
     return res.status(401).json({ error: "Email or password is incorrect." });
+  }
+  if (member.account_role !== "member") {
+    throw new Error("Member role is missing its identity account.");
   }
   const token = createMemberToken(member);
   return res.json({
@@ -63,7 +79,7 @@ app.post("/auth/login", loginLimiter, asyncRoute(async (req, res) => {
   });
 }));
 
-app.get("/auth/me", requireAdmin, asyncRoute(async (req, res) => {
+app.get("/auth/me", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     "SELECT id, email, role FROM identity.admin_users WHERE id = $1",
     [req.admin.id],

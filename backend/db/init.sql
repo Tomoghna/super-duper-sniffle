@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS identity.admin_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'admin' CHECK (role = 'admin'),
+  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'trainer', 'member')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS members.members (
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   expires_at TIMESTAMPTZ NOT NULL,
   suspended_at TIMESTAMPTZ,
+  account_role TEXT NOT NULL DEFAULT 'member' CHECK (account_role IN ('admin', 'trainer', 'member')),
+  archived_at TIMESTAMPTZ,
   password_hash TEXT,
   chat_last_sent_at TIMESTAMPTZ,
   date_of_birth DATE,
@@ -114,6 +116,19 @@ CREATE TABLE IF NOT EXISTS members.notifications (
   read_at TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS identity.admin_notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  admin_id UUID NOT NULL REFERENCES identity.admin_users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  source_key TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  read_at TIMESTAMPTZ,
+  UNIQUE (admin_id, source_key)
+);
+
 CREATE TABLE IF NOT EXISTS members.push_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   member_id UUID NOT NULL REFERENCES members.members(id) ON DELETE CASCADE,
@@ -144,6 +159,7 @@ CREATE INDEX IF NOT EXISTS attendance_visits_member_date_idx ON attendance.visit
 CREATE INDEX IF NOT EXISTS billing_payments_created_idx ON billing.payments (created_at DESC);
 CREATE INDEX IF NOT EXISTS members_group_messages_sent_idx ON members.group_messages (sent_at DESC);
 CREATE INDEX IF NOT EXISTS members_notifications_member_created_idx ON members.notifications (member_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS identity_admin_notifications_admin_created_idx ON identity.admin_notifications (admin_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS members_food_logs_member_logged_idx ON members.food_logs (member_id, logged_at DESC);
 
 INSERT INTO members.plans (name, price, duration_months, description)

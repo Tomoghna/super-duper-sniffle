@@ -8,10 +8,21 @@ import SetMemberPasswordModal from "./SetMemberPasswordModal.jsx";
 
 const dateOptions = { day: "numeric", month: "short", year: "numeric" };
 
-export default function MemberDetailsModal({ member, visits, onClose, onSuspend, onRestore, onSetPassword }) {
+export default function MemberDetailsModal({
+  member,
+  visits,
+  onClose,
+  onSuspend,
+  onRestore,
+  onSetPassword,
+  canManageRoles,
+  onSetRole,
+  onDelete,
+}) {
   const { colors } = useAppTheme();
   const styles = makeStyles(colors);
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
+  const [roleSaving, setRoleSaving] = useState(false);
   if (!member) return null;
 
   const status = getMemberStatus(member);
@@ -40,6 +51,27 @@ export default function MemberDetailsModal({ member, visits, onClose, onSuspend,
     );
   }
 
+  function confirmDelete() {
+    Alert.alert(
+      "Delete member account?",
+      "This archives the account and prevents sign-in. Payment and attendance history will be retained.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete member", style: "destructive", onPress: () => onDelete(member.id) },
+      ],
+    );
+  }
+
+  async function changeRole(role) {
+    if (role === member.role || roleSaving) return;
+    setRoleSaving(true);
+    try {
+      await onSetRole(member.id, role);
+    } finally {
+      setRoleSaving(false);
+    }
+  }
+
   return (
     <ModalFrame visible onClose={onClose} eyebrow="MEMBER PROFILE" title={member.name}>
       <View style={styles.statusRow}>
@@ -51,6 +83,7 @@ export default function MemberDetailsModal({ member, visits, onClose, onSuspend,
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Membership</Text>
+        <Detail label="Account role" value={capitalize(member.role || "member")} />
         <Detail label="Plan" value={member.plan} />
         <Detail label="Joined" value={formatDate(member.joined, dateOptions)} />
         <Detail label="Expires" value={formatDate(member.expires, dateOptions)} />
@@ -98,8 +131,30 @@ export default function MemberDetailsModal({ member, visits, onClose, onSuspend,
         <Text style={styles.expiryNote}>Expiry continues to count down while this membership is suspended.</Text>
       )}
       <View style={styles.actions}>
+        {canManageRoles && (
+          <View style={styles.roleSection}>
+            <Text style={styles.sectionTitle}>Assign account role</Text>
+            <View style={styles.roleChoices}>
+              {["admin", "trainer", "member"].map((role) => {
+                const selected = (member.role || "member") === role;
+                return (
+                  <Pressable
+                    key={role}
+                    onPress={() => changeRole(role)}
+                    disabled={roleSaving}
+                    style={[styles.roleChoice, selected && styles.selectedRole, roleSaving && styles.disabled]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                  >
+                    <Text style={[styles.roleText, selected && styles.selectedRoleText]}>{capitalize(role)}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
         <Pressable onPress={() => setPasswordModalVisible(true)} style={styles.passwordButton} accessibilityRole="button">
-          <Text style={styles.passwordText}>Set/reset member-app password</Text>
+          <Text style={styles.passwordText}>Set/reset account password</Text>
         </Pressable>
         {canSuspend && (
           <Pressable onPress={confirmSuspend} style={styles.suspendButton} accessibilityRole="button">
@@ -111,6 +166,14 @@ export default function MemberDetailsModal({ member, visits, onClose, onSuspend,
             <Text style={styles.restoreText}>Restore membership</Text>
           </Pressable>
         )}
+        {canManageRoles && member.role === "member" && (
+          <Pressable onPress={confirmDelete} style={styles.deleteButton} accessibilityRole="button">
+            <Text style={styles.deleteText}>Delete member</Text>
+          </Pressable>
+        )}
+        {canManageRoles && member.role !== "member" && (
+          <Text style={styles.roleDeleteNote}>Change this account to Member before deleting it.</Text>
+        )}
       </View>
       <SetMemberPasswordModal
         memberName={member.name}
@@ -120,6 +183,10 @@ export default function MemberDetailsModal({ member, visits, onClose, onSuspend,
       />
     </ModalFrame>
   );
+}
+
+function capitalize(value) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function Detail({ label, value }) {
@@ -182,11 +249,21 @@ function makeStyles(colors) {
     empty: { color: colors.muted, fontSize: 10, paddingVertical: 5 },
     expiryNote: { color: colors.warning, fontSize: 9, lineHeight: 14, marginTop: 13 },
     actions: { gap: 8, marginTop: 16 },
+    roleSection: { padding: 11, borderWidth: 1, borderColor: colors.line, borderRadius: 9, backgroundColor: colors.surfaceAlt },
+    roleChoices: { flexDirection: "row", gap: 6, marginTop: 8 },
+    roleChoice: { flex: 1, minHeight: 34, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.line, borderRadius: 7, backgroundColor: colors.surface },
+    selectedRole: { backgroundColor: colors.darkSurface, borderColor: colors.darkSurface },
+    roleText: { color: colors.muted, fontSize: 9, fontWeight: "600" },
+    selectedRoleText: { color: "#fff" },
+    disabled: { opacity: 0.6 },
     suspendButton: { minHeight: 42, justifyContent: "center", alignItems: "center", borderRadius: 9, backgroundColor: colors.dangerSoft },
     suspendText: { color: colors.danger, fontSize: 11, fontWeight: "700" },
     restoreButton: { minHeight: 42, justifyContent: "center", alignItems: "center", borderRadius: 9, backgroundColor: colors.accent },
     restoreText: { color: colors.darkSurface, fontSize: 11, fontWeight: "700" },
     passwordButton: { minHeight: 42, justifyContent: "center", alignItems: "center", borderRadius: 9, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surfaceAlt },
     passwordText: { color: colors.ink, fontSize: 11, fontWeight: "700" },
+    deleteButton: { minHeight: 42, justifyContent: "center", alignItems: "center", borderRadius: 9, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerSoft },
+    deleteText: { color: colors.danger, fontSize: 11, fontWeight: "700" },
+    roleDeleteNote: { color: colors.muted, fontSize: 9, lineHeight: 14, textAlign: "center" },
   });
 }

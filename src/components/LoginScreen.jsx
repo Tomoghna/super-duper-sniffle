@@ -28,7 +28,7 @@ export default function LoginScreen({ onLogin }) {
       <View style={styles.card}>
         <Text style={styles.eyebrow}>FITNESS ZONE</Text>
         <Text style={styles.title}>Sign in</Text>
-        <Text style={styles.subtitle}>Use your admin or member account to continue.</Text>
+        <Text style={styles.subtitle}>Use your admin, trainer, or member account to continue.</Text>
         <Text style={styles.backendAddress}>{API_BASE_URL || "Set EXPO_PUBLIC_API_URL to connect to the backend."}</Text>
         <Text style={styles.label}>Email</Text>
         <TextInput

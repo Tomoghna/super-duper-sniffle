@@ -37,11 +37,14 @@ For WSL, `npx expo start --tunnel` can make the Expo app bundle reachable, but i
 
 - Admin sign-in with a bootstrap administrator, hashed password, and 12-hour JWT.
 - Member creation, listing, suspension, restoration, and plan assignment.
+- Admins can assign Admin, Trainer, or Member roles to accounts. Trainers can use the admin app except role assignment and member deletion.
+- The Members screen can archive member accounts, disabling sign-in while retaining payment and attendance history.
 - Passport/Aadhaar photo upload with image type and size validation. Photos are encrypted at rest and served only through authenticated API requests.
 - Membership plan create, edit, list, and removal. Plan edits apply to future enrollments; existing memberships retain their plan and expiry. Pending cash payments keep the price and duration captured when recorded.
 - Attendance check-in and check-out with duplicate same-day check-in prevention.
 - Cash payments remain pending until an administrator verifies them. Verification updates membership expiry exactly once, including if a request is retried.
 - Razorpay online membership payments, verified server-side before extending a membership.
+- Admin alerts for member check-ins/check-outs, cash payments, and completed online payments, with unread counts and read state.
 - Member sign-in with a profile, membership QR card, payments, visit history, payment and check-in/out notifications, read-only announcements, and a group chat with a server-enforced 10-minute posting limit.
 - Member wellness tools for phone pedometer step counts, general diet guidance, and daily food calorie logging.
 
@@ -53,10 +56,12 @@ All routes except login and health checks require `Authorization: Bearer <token>
 
 - `POST /api/auth/login`
 - `GET|POST /api/members`; `PATCH /api/members/:id/suspend`; `PATCH /api/members/:id/restore`
+- `PATCH /api/members/:id/role`; `DELETE /api/members/:id` (archives the account and retains history)
 - `GET|POST /api/plans`; `PATCH|DELETE /api/plans/:name`
 - `GET /api/attendance`; `POST /api/attendance/check-in`; `PATCH /api/attendance/:visitId/check-out`
 - `GET /api/payments`; `POST /api/payments/cash`; `POST /api/payments/:id/verify`
 - `GET|POST /api/admin/announcements`
+- `GET /api/admin/notifications`; `PATCH /api/admin/notifications/:id/read`
 - Authenticated member endpoints under `/api/member/` for profile, attendance, plans, payments, card QR, announcements, chat, notifications, steps, and food logs.
 - `POST /api/member/payments/orders` starts an online membership payment. Configure Razorpay credentials and set `PUBLIC_API_URL` to the publicly reachable HTTPS gateway URL in `backend/.env`.
 

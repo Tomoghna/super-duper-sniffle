@@ -14,7 +14,17 @@ const filters = [
   { value: "suspended", label: "Suspended" },
 ];
 
-export default function MembersScreen({ members, attendance, onAddMember, onSuspendMember, onRestoreMember, onSetPassword }) {
+export default function MembersScreen({
+  members,
+  attendance,
+  canManageRoles,
+  onAddMember,
+  onSuspendMember,
+  onRestoreMember,
+  onSetPassword,
+  onSetRole,
+  onDeleteMember,
+}) {
   const { colors } = useAppTheme();
   const styles = makeStyles(colors);
   const [query, setQuery] = useState("");
@@ -73,6 +83,13 @@ export default function MembersScreen({ members, attendance, onAddMember, onSusp
         onSuspend={onSuspendMember}
         onRestore={onRestoreMember}
         onSetPassword={onSetPassword}
+        canManageRoles={canManageRoles}
+        onSetRole={onSetRole}
+        onDelete={async (memberId) => {
+          const archived = await onDeleteMember(memberId);
+          if (archived) setSelectedMemberId(null);
+          return archived;
+        }}
       />
     </View>
   );

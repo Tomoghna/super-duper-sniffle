@@ -25,7 +25,7 @@ export default function MemberRow({ member, compact = false }) {
       </View>
       <View style={styles.details}>
         <Text style={styles.name} numberOfLines={1}>{member.name}</Text>
-        <Text style={styles.meta} numberOfLines={1}>{compact ? member.plan : member.email}</Text>
+        <Text style={styles.meta} numberOfLines={1}>{compact ? member.plan : `${member.email} · ${(member.role || "member").toUpperCase()}`}</Text>
       </View>
       {!compact && (
         <View style={styles.trailing}>

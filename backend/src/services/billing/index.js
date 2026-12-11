@@ -5,13 +5,13 @@ import express from "express";
 import helmet from "helmet";
 import { z } from "zod";
 import {
-  requireAdmin,
-  requireMember,
   validateJwtEnvironment,
   validateServiceTokenEnvironment,
 } from "../../shared/auth.js";
+import { requireActiveMember, requireActiveStaff } from "../../shared/active-auth.js";
 import { pool } from "../../shared/db.js";
 import { asyncRoute, errorHandler, HttpError, notFoundHandler } from "../../shared/http.js";
+import { notifyAdmins } from "../../shared/admin-notifications.js";
 import { notifyMember } from "../../shared/member-notifications.js";
 
 validateJwtEnvironment();
@@ -37,12 +37,12 @@ app.use(express.json({ limit: "16kb" }));
 
 app.get("/health", (req, res) => res.json({ status: "ok", service: "billing" }));
 
-app.get("/payments", requireAdmin, asyncRoute(async (req, res) => {
+app.get("/payments", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM billing.payments ORDER BY created_at DESC");
   return res.json(rows.map(paymentDto));
 }));
 
-app.get("/member/payments", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/payments", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     "SELECT * FROM billing.payments WHERE member_id = $1 ORDER BY created_at DESC LIMIT 100",
     [req.member.id],
@@ -50,7 +50,7 @@ app.get("/member/payments", requireMember, asyncRoute(async (req, res) => {
   return res.json(rows.map(paymentDto));
 }));
 
-app.post("/member/payments/orders", requireMember, asyncRoute(async (req, res) => {
+app.post("/member/payments/orders", requireActiveMember, asyncRoute(async (req, res) => {
   const { planName } = onlinePaymentSchema.parse(req.body);
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -107,7 +107,7 @@ app.post("/member/payments/orders", requireMember, asyncRoute(async (req, res) =
   });
 }));
 
-app.get("/member/payments/:paymentId/status", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/payments/:paymentId/status", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     "SELECT * FROM billing.payments WHERE id = $1 AND member_id = $2",
     [req.params.paymentId, req.member.id],
@@ -116,9 +116,12 @@ app.get("/member/payments/:paymentId/status", requireMember, asyncRoute(async (r
   return res.json(paymentDto(rows[0]));
 }));
 
-app.post("/payments/cash", requireAdmin, asyncRoute(async (req, res) => {
+app.post("/payments/cash", requireActiveStaff, asyncRoute(async (req, res) => {
   const { memberId, planName } = cashSchema.parse(req.body);
-  const memberResult = await pool.query("SELECT id FROM members.members WHERE id = $1", [memberId]);
+  const memberResult = await pool.query(
+    "SELECT id, name FROM members.members WHERE id = $1 AND archived_at IS NULL",
+    [memberId],
+  );
   if (!memberResult.rowCount) throw new HttpError(404, "Member not found.");
 
   const planResult = await pool.query(
@@ -136,6 +139,13 @@ app.post("/payments/cash", requireAdmin, asyncRoute(async (req, res) => {
     RETURNING *`,
     [memberId, plan.price, reference, plan.name, plan.duration_months, req.admin.id],
   );
+  await notifyAdmins(pool, {
+    type: "payment",
+    title: "Cash payment recorded",
+    body: `${memberResult.rows[0].name} paid ₹${Number(plan.price).toLocaleString("en-IN")} in cash; verification is pending.`,
+    data: { memberId, paymentId: rows[0].id },
+    sourceKey: `payment-recorded:${rows[0].id}`,
+  });
   return res.status(201).json(paymentDto(rows[0]));
 }));
 
@@ -219,7 +229,11 @@ app.post("/payments/razorpay/verify", asyncRoute(async (req, res) => {
     await client.query("BEGIN");
     transactionOpen = true;
     const { rows } = await client.query(
-      "SELECT * FROM billing.payments WHERE razorpay_order_id = $1 FOR UPDATE",
+      `SELECT p.*, m.name AS member_name
+       FROM billing.payments p
+       JOIN members.members m ON m.id = p.member_id
+       WHERE p.razorpay_order_id = $1
+       FOR UPDATE OF p`,
       [details.razorpay_order_id],
     );
     const payment = rows[0];
@@ -275,6 +289,13 @@ app.post("/payments/razorpay/verify", asyncRoute(async (req, res) => {
         data: { screen: "payments" },
         sourceKey: `payment:${payment.id}`,
       });
+      await notifyAdmins(pool, {
+        type: "payment",
+        title: "Membership payment received",
+        body: `${payment.member_name} paid ₹${Number(payment.amount).toLocaleString("en-IN")} online.`,
+        data: { memberId: payment.member_id, paymentId: payment.id },
+        sourceKey: `payment-paid:${payment.id}`,
+      });
     }
   } catch (error) {
     if (transactionOpen) await client.query("ROLLBACK");
@@ -285,7 +306,7 @@ app.post("/payments/razorpay/verify", asyncRoute(async (req, res) => {
   return res.json(paymentDto(verifiedPayment));
 }));
 
-app.post("/payments/:paymentId/verify", requireAdmin, asyncRoute(async (req, res) => {
+app.post("/payments/:paymentId/verify", requireActiveStaff, asyncRoute(async (req, res) => {
   const paymentId = uuidSchema.parse(req.params.paymentId);
   const client = await pool.connect();
   let transactionOpen = false;
@@ -350,6 +371,13 @@ app.post("/payments/:paymentId/verify", requireAdmin, asyncRoute(async (req, res
     );
     await client.query("COMMIT");
     transactionOpen = false;
+    await notifyAdmins(pool, {
+      type: "payment",
+      title: "Membership payment verified",
+      body: `${extensionResult.member.name} paid ₹${Number(payment.amount).toLocaleString("en-IN")} in cash.`,
+      data: { memberId: payment.member_id, paymentId: payment.id },
+      sourceKey: `payment-paid:${payment.id}`,
+    });
     return res.json({ ...paymentDto(updatedResult.rows[0]), member: extensionResult.member });
   } catch (error) {
     if (transactionOpen) await client.query("ROLLBACK");

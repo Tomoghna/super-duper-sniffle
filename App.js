@@ -44,6 +44,7 @@ export default function App() {
   const [payments, setPayments] = useState([]);
   const [membershipPlans, setMembershipPlans] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
+  const [adminNotifications, setAdminNotifications] = useState([]);
   const [memberProfile, setMemberProfile] = useState(null);
   const [memberVisits, setMemberVisits] = useState([]);
   const [memberPayments, setMemberPayments] = useState([]);
@@ -89,13 +90,15 @@ export default function App() {
         apiRequest("/api/attendance", accessToken),
         apiRequest("/api/payments", accessToken),
         apiRequest("/api/admin/announcements", accessToken),
-      ]).then(([memberRows, planRows, visitRows, paymentRows, announcementRows]) => {
+        apiRequest("/api/admin/notifications", accessToken),
+      ]).then(([memberRows, planRows, visitRows, paymentRows, announcementRows, notificationRows]) => {
         if (!active) return;
         setMembers(memberRows.map(toClientMember));
         setMembershipPlans(planRows);
         setAttendance(visitRows.map(toClientAttendance));
         setPayments(paymentRows.map(toClientPayment));
         setAnnouncements(announcementRows);
+        setAdminNotifications(notificationRows);
       });
 
     request.catch((error) => {
@@ -120,6 +123,29 @@ export default function App() {
     return () => subscription.remove();
   }, [accessToken, userRole]);
 
+  useEffect(() => {
+    if (!["admin", "trainer"].includes(userRole) || !accessToken) return undefined;
+    let active = true;
+    const refresh = async () => {
+      try {
+        setAdminNotifications(await apiRequest("/api/admin/notifications", accessToken));
+      } catch (error) {
+        if (active) handleApiError(error);
+      }
+    };
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void refresh();
+    }, 30000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refresh();
+    });
+    return () => {
+      active = false;
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [accessToken, userRole]);
+
   function showToast(message) {
     setToast(message);
     clearTimeout(toastTimer.current);
@@ -128,7 +154,7 @@ export default function App() {
 
   async function signIn(credentials) {
     const result = await apiRequest("/api/auth/login", null, { method: "POST", body: credentials });
-    if (!["admin", "member"].includes(result.user?.role)) {
+    if (!["admin", "trainer", "member"].includes(result.user?.role)) {
       throw new Error("This account does not have a supported app role.");
     }
     setDataLoading(true);
@@ -146,6 +172,7 @@ export default function App() {
     setPayments([]);
     setMembershipPlans([]);
     setAnnouncements([]);
+    setAdminNotifications([]);
     setMemberProfile(null);
     setMemberVisits([]);
     setMemberPayments([]);
@@ -309,6 +336,47 @@ export default function App() {
     }
   }
 
+  async function setMemberRole(memberId, role) {
+    try {
+      const updated = toClientMember(await apiRequest(`/api/members/${memberId}/role`, accessToken, {
+        method: "PATCH",
+        body: { role },
+      }));
+      setMembers((current) => current.map((member) => member.id === memberId ? updated : member));
+      showToast(`${updated.name}'s role is now ${role}.`);
+      return true;
+    } catch (error) {
+      handleApiError(error);
+      return false;
+    }
+  }
+
+  async function deleteMember(memberId) {
+    try {
+      await apiRequest(`/api/members/${memberId}`, accessToken, { method: "DELETE" });
+      setMembers((current) => current.filter((member) => member.id !== memberId));
+      showToast("Member access was removed; payment and attendance history was retained.");
+      return true;
+    } catch (error) {
+      handleApiError(error);
+      return false;
+    }
+  }
+
+  async function setMemberPassword(memberId, password) {
+    try {
+      await apiRequest(`/api/members/${memberId}/password`, accessToken, {
+        method: "PATCH",
+        body: { password },
+      });
+      showToast("Account password updated.");
+      return true;
+    } catch (error) {
+      handleApiError(error);
+      return false;
+    }
+  }
+
   async function recordCashPayment({ memberId, plan }) {
     const member = members.find((item) => item.id === memberId);
     if (!member) {
@@ -394,6 +462,15 @@ export default function App() {
     }
   }
 
+  async function markAdminNotificationRead(notificationId) {
+    try {
+      const result = await apiRequest(`/api/admin/notifications/${notificationId}/read`, accessToken, { method: "PATCH" });
+      setAdminNotifications((current) => current.map((item) => item.id === result.id ? { ...item, readAt: result.readAt } : item));
+    } catch (error) {
+      handleApiError(error);
+    }
+  }
+
   function renderScreen() {
     if (userRole === "member") {
       switch (screen) {
@@ -422,9 +499,13 @@ export default function App() {
           <MembersScreen
             members={members}
             attendance={attendance}
+            canManageRoles={userRole === "admin"}
             onAddMember={() => setAddMemberVisible(true)}
             onSuspendMember={suspendMember}
             onRestoreMember={restoreMember}
+            onSetPassword={setMemberPassword}
+            onSetRole={setMemberRole}
+            onDeleteMember={deleteMember}
           />
         );
       case "attendance":
@@ -449,7 +530,14 @@ export default function App() {
       case "announcements":
         return <AnnouncementsScreen announcements={announcements} onPublish={publishAnnouncement} />;
       default:
-        return <DashboardScreen members={members} attendance={attendance} payments={payments} onNavigate={setScreen} />;
+        return <DashboardScreen
+          members={members}
+          attendance={attendance}
+          payments={payments}
+          notifications={adminNotifications}
+          onReadNotification={markAdminNotificationRead}
+          onNavigate={setScreen}
+        />;
     }
   }
 
@@ -474,9 +562,11 @@ export default function App() {
                   </Pressable>
                 </View>
                 : <>
-                  {userRole === "admin"
+                  {userRole !== "member"
                     ? <AppHeader
                       onAddMember={() => setAddMemberVisible(true)}
+                      onNotifications={() => setScreen("dashboard")}
+                      notificationCount={adminNotifications.filter((item) => !item.readAt).length}
                       onToggleTheme={() => setThemeOverride(!isDark)}
                       onLogout={signOut}
                       isDark={isDark}
@@ -484,7 +574,7 @@ export default function App() {
                     : null}
                   <View style={styles.screen}>{renderScreen()}</View>
                   <BottomTabBar activeTab={screen} onChange={setScreen} memberMode={userRole === "member"} />
-                  {userRole === "admin" && <>
+                  {userRole !== "member" && <>
                     <AddMemberModal visible={addMemberVisible} plans={membershipPlans} onClose={() => setAddMemberVisible(false)} onSave={addMember} />
                     <CashPaymentModal visible={cashPaymentVisible} members={members} plans={membershipPlans} onClose={() => setCashPaymentVisible(false)} onSave={recordCashPayment} />
                     <PlanEditorModal

@@ -26,14 +26,18 @@ export function createMemberToken(member) {
 }
 
 export function requireAdmin(req, res, next) {
-  return requireRole(req, res, next, "admin");
+  return requireRoles(req, res, next, ["admin", "trainer"]);
+}
+
+export function requireAdministrator(req, res, next) {
+  return requireRoles(req, res, next, ["admin"]);
 }
 
 export function requireMember(req, res, next) {
-  return requireRole(req, res, next, "member");
+  return requireRoles(req, res, next, ["member"]);
 }
 
-function requireRole(req, res, next, requiredRole) {
+function requireRoles(req, res, next, allowedRoles) {
   const authorization = req.get("authorization") || "";
   const [scheme, token] = authorization.split(" ");
   if (scheme !== "Bearer" || !token) {
@@ -42,11 +46,12 @@ function requireRole(req, res, next, requiredRole) {
 
   try {
     const claims = jwt.verify(token, jwtSecret(), { issuer: "fitness-zone" });
-    if (typeof claims !== "object" || claims.role !== requiredRole || typeof claims.sub !== "string") {
-      return res.status(403).json({ error: `${requiredRole === "admin" ? "Administrator" : "Member"} access required.` });
+    if (typeof claims !== "object" || !allowedRoles.includes(claims.role) || typeof claims.sub !== "string") {
+      const requiredRole = allowedRoles.length > 1 ? "Administrator or trainer" : allowedRoles[0] === "admin" ? "Administrator" : "Member";
+      return res.status(403).json({ error: `${requiredRole} access required.` });
     }
-    if (requiredRole === "admin") {
-      req.admin = { id: claims.sub, email: claims.email };
+    if (claims.role === "admin" || claims.role === "trainer") {
+      req.admin = { id: claims.sub, email: claims.email, role: claims.role };
     } else {
       req.member = { id: claims.sub, email: claims.email };
     }

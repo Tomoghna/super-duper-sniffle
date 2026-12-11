@@ -4,7 +4,8 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import { z } from "zod";
-import { requireAdmin, requireMember, validateJwtEnvironment } from "../../shared/auth.js";
+import { validateJwtEnvironment } from "../../shared/auth.js";
+import { requireActiveMember, requireActiveStaff } from "../../shared/active-auth.js";
 import { pool } from "../../shared/db.js";
 import { asyncRoute, errorHandler, HttpError, notFoundHandler } from "../../shared/http.js";
 import { notifyMember } from "../../shared/member-notifications.js";
@@ -39,7 +40,7 @@ app.use(express.json({ limit: "64kb" }));
 
 app.get("/health", (req, res) => res.json({ status: "ok", service: "member-portal" }));
 
-app.get("/member/me", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/me", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, name, email, phone, plan_name, joined_at, expires_at, suspended_at,
             date_of_birth, height_cm, weight_kg, address, emergency_contact_name,
@@ -51,7 +52,7 @@ app.get("/member/me", requireMember, asyncRoute(async (req, res) => {
   return res.json(memberDto(rows[0]));
 }));
 
-app.get("/member/plans", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/plans", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     "SELECT name, price, duration_months, description FROM members.plans ORDER BY duration_months, name",
   );
@@ -64,7 +65,7 @@ app.get("/member/plans", requireMember, asyncRoute(async (req, res) => {
   })));
 }));
 
-app.get("/member/attendance", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/attendance", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, visit_date, checked_in_at, checked_out_at
      FROM attendance.visits WHERE member_id = $1
@@ -79,7 +80,7 @@ app.get("/member/attendance", requireMember, asyncRoute(async (req, res) => {
   })));
 }));
 
-app.get("/member/card/qr", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/card/qr", requireActiveMember, asyncRoute(async (req, res) => {
   const member = await pool.query("SELECT id FROM members.members WHERE id = $1", [req.member.id]);
   if (!member.rowCount) throw new HttpError(404, "Member account not found.");
   const { default: QRCode } = await import("qrcode");
@@ -98,7 +99,7 @@ app.get("/member/card/qr", requireMember, asyncRoute(async (req, res) => {
   return res.send(image);
 }));
 
-app.get("/member/announcements", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/announcements", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT a.id, a.title, a.body, a.created_at, u.email AS author
      FROM members.announcements a
@@ -114,7 +115,7 @@ app.get("/member/announcements", requireMember, asyncRoute(async (req, res) => {
   })));
 }));
 
-app.get("/member/chat", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/chat", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, member_id, body, sent_at
      FROM (
@@ -139,7 +140,7 @@ app.get("/member/chat", requireMember, asyncRoute(async (req, res) => {
   })));
 }));
 
-app.post("/member/chat", requireMember, asyncRoute(async (req, res) => {
+app.post("/member/chat", requireActiveMember, asyncRoute(async (req, res) => {
   const { body } = messageSchema.parse(req.body);
   const client = await pool.connect();
   try {
@@ -187,7 +188,7 @@ app.post("/member/chat", requireMember, asyncRoute(async (req, res) => {
   }
 }));
 
-app.get("/member/food", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/food", requireActiveMember, asyncRoute(async (req, res) => {
   const date = queryDate(req.query.date);
   const { rows } = await pool.query(
     `SELECT id, food_name, calories, meal_type, logged_at
@@ -199,7 +200,7 @@ app.get("/member/food", requireMember, asyncRoute(async (req, res) => {
   return res.json(rows.map(foodDto));
 }));
 
-app.post("/member/food", requireMember, asyncRoute(async (req, res) => {
+app.post("/member/food", requireActiveMember, asyncRoute(async (req, res) => {
   const food = foodSchema.parse(req.body);
   const { rows } = await pool.query(
     `INSERT INTO members.food_logs (member_id, food_name, calories, meal_type)
@@ -210,7 +211,7 @@ app.post("/member/food", requireMember, asyncRoute(async (req, res) => {
   return res.status(201).json(foodDto(rows[0]));
 }));
 
-app.get("/member/steps", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/steps", requireActiveMember, asyncRoute(async (req, res) => {
   const date = queryDate(req.query.date);
   const { rows } = await pool.query(
     "SELECT steps, activity_date FROM members.daily_steps WHERE member_id = $1 AND activity_date = $2::date",
@@ -219,7 +220,7 @@ app.get("/member/steps", requireMember, asyncRoute(async (req, res) => {
   return res.json({ date, steps: rows[0]?.steps || 0 });
 }));
 
-app.put("/member/steps", requireMember, asyncRoute(async (req, res) => {
+app.put("/member/steps", requireActiveMember, asyncRoute(async (req, res) => {
   const payload = stepsSchema.parse(req.body);
   const { rows } = await pool.query(
     `INSERT INTO members.daily_steps (member_id, activity_date, steps)
@@ -232,7 +233,7 @@ app.put("/member/steps", requireMember, asyncRoute(async (req, res) => {
   return res.json({ date: rows[0].activity_date, steps: rows[0].steps });
 }));
 
-app.get("/member/notifications", requireMember, asyncRoute(async (req, res) => {
+app.get("/member/notifications", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, type, title, body, data, created_at, read_at
      FROM members.notifications WHERE member_id = $1
@@ -250,7 +251,7 @@ app.get("/member/notifications", requireMember, asyncRoute(async (req, res) => {
   })));
 }));
 
-app.patch("/member/notifications/:notificationId/read", requireMember, asyncRoute(async (req, res) => {
+app.patch("/member/notifications/:notificationId/read", requireActiveMember, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `UPDATE members.notifications SET read_at = COALESCE(read_at, NOW())
      WHERE id = $1 AND member_id = $2 RETURNING id, read_at`,
@@ -260,7 +261,7 @@ app.patch("/member/notifications/:notificationId/read", requireMember, asyncRout
   return res.json({ id: rows[0].id, readAt: rows[0].read_at });
 }));
 
-app.post("/member/push-token", requireMember, asyncRoute(async (req, res) => {
+app.post("/member/push-token", requireActiveMember, asyncRoute(async (req, res) => {
   const { token } = pushTokenSchema.parse(req.body);
   await pool.query(
     `INSERT INTO members.push_tokens (member_id, token) VALUES ($1, $2)
@@ -270,7 +271,36 @@ app.post("/member/push-token", requireMember, asyncRoute(async (req, res) => {
   return res.status(204).end();
 }));
 
-app.get("/admin/announcements", requireAdmin, asyncRoute(async (req, res) => {
+app.get("/admin/notifications", requireActiveStaff, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, type, title, body, data, created_at, read_at
+     FROM identity.admin_notifications WHERE admin_id = $1
+     ORDER BY created_at DESC LIMIT 100`,
+    [req.admin.id],
+  );
+  return res.json(rows.map((row) => ({
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    data: row.data,
+    createdAt: row.created_at,
+    readAt: row.read_at,
+  })));
+}));
+
+app.patch("/admin/notifications/:notificationId/read", requireActiveStaff, asyncRoute(async (req, res) => {
+  const notificationId = z.string().uuid().parse(req.params.notificationId);
+  const { rows } = await pool.query(
+    `UPDATE identity.admin_notifications SET read_at = COALESCE(read_at, NOW())
+     WHERE id = $1 AND admin_id = $2 RETURNING id, read_at`,
+    [notificationId, req.admin.id],
+  );
+  if (!rows[0]) throw new HttpError(404, "Notification not found.");
+  return res.json({ id: rows[0].id, readAt: rows[0].read_at });
+}));
+
+app.get("/admin/announcements", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT a.id, a.title, a.body, a.created_at, u.email AS author
      FROM members.announcements a
@@ -286,7 +316,7 @@ app.get("/admin/announcements", requireAdmin, asyncRoute(async (req, res) => {
   })));
 }));
 
-app.post("/admin/announcements", requireAdmin, asyncRoute(async (req, res) => {
+app.post("/admin/announcements", requireActiveStaff, asyncRoute(async (req, res) => {
   const announcement = announcementSchema.parse(req.body);
   const { rows } = await pool.query(
     `INSERT INTO members.announcements (title, body, posted_by)
