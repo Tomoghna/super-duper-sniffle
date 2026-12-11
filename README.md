@@ -45,10 +45,19 @@ For WSL, `npx expo start --tunnel` can make the Expo app bundle reachable, but i
 - Cash payments remain pending until an administrator verifies them. Verification updates membership expiry exactly once, including if a request is retried.
 - Razorpay online membership payments, verified server-side before extending a membership.
 - Admin alerts for member check-ins/check-outs, cash payments, and completed online payments, with unread counts and read state.
+- Push notifications for membership expiry reminders, check-ins/check-outs, payment updates, announcements, and staff activity alerts.
 - Member sign-in with a profile, membership QR card, payments, visit history, payment and check-in/out notifications, read-only announcements, and a group chat with a server-enforced 10-minute posting limit.
 - Member wellness tools for phone pedometer step counts, general diet guidance, and daily food calorie logging.
 
 The Expo app keeps the access token in memory and requires a new sign-in after it restarts. Administrators can create member accounts and post announcements. Members sign in with their provisioned email and password. Member, plan, attendance, and payment data is loaded from PostgreSQL; it is no longer seeded into the app's local state.
+
+## Push notifications
+
+Push permission is requested after sign-in. Device tokens are tied to the signed-in member or staff account and removed when the user signs out. Android remote notifications require an EAS project and an Android development or installable build; Expo Go does not support remote push notifications on Android.
+
+1. Run `npx eas-cli@latest login` and `npx eas-cli@latest build:configure` to link the app to an EAS project. This adds the project ID to the Expo app config. Alternatively, set `EXPO_PUBLIC_EAS_PROJECT_ID` in the root `.env` and in the EAS build environment.
+2. In the EAS project credentials, configure Android FCM V1 using a Firebase service account. Keep the service-account JSON out of the repository.
+3. Build and install an Android development or preview APK. Sign in and allow notifications. The app registers the device with the backend; announcements and member/staff payment and attendance events are sent through Expo Push.
 
 ## API outline
 
@@ -62,6 +71,7 @@ All routes except login and health checks require `Authorization: Bearer <token>
 - `GET /api/payments`; `POST /api/payments/cash`; `POST /api/payments/:id/verify`
 - `GET|POST /api/admin/announcements`
 - `GET /api/admin/notifications`; `PATCH /api/admin/notifications/:id/read`
+- `POST|DELETE /api/admin/push-token`; authenticated member push-token registration is under `/api/member/push-token`.
 - Authenticated member endpoints under `/api/member/` for profile, attendance, plans, payments, card QR, announcements, chat, notifications, steps, and food logs.
 - `POST /api/member/payments/orders` starts an online membership payment. Configure Razorpay credentials and set `PUBLIC_API_URL` to the publicly reachable HTTPS gateway URL in `backend/.env`.
 

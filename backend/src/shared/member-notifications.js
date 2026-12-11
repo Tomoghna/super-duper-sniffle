@@ -1,3 +1,5 @@
+import { sendExpoPushNotifications } from "./expo-push.js";
+
 export async function notifyMember(database, notification) {
   const result = await database.query(
     `INSERT INTO members.notifications (
@@ -16,36 +18,17 @@ export async function notifyMember(database, notification) {
   );
   if (!result.rowCount) return;
 
-  const { rows } = await database.query(
-    "SELECT token FROM members.push_tokens WHERE member_id = $1",
+  void sendExpoPushNotifications(
+    database,
+    `SELECT tokens.token
+     FROM members.push_tokens tokens
+     JOIN members.members members ON members.id = tokens.member_id
+     WHERE tokens.member_id = $1 AND members.archived_at IS NULL`,
     [notification.memberId],
+    notification,
+    (token) => database.query(
+      "DELETE FROM members.push_tokens WHERE member_id = $1 AND token = $2",
+      [notification.memberId, token],
+    ),
   );
-  if (!rows.length) return;
-
-  const messages = rows.map(({ token }) => ({
-    to: token,
-    sound: "default",
-    title: notification.title,
-    body: notification.body,
-    data: notification.data || {},
-  }));
-  void fetch("https://exp.host/--/api/v2/push/send", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(messages),
-    signal: AbortSignal.timeout(8000),
-  }).then(async (response) => {
-    if (!response.ok) {
-      console.error(`Expo push delivery failed with HTTP ${response.status}.`);
-      return;
-    }
-    const payload = await response.json();
-    const failures = (payload.data || []).filter((ticket) => ticket.status === "error");
-    if (failures.length) console.error("Expo push delivery returned errors:", failures);
-  }).catch((error) => {
-    console.error("Expo push delivery could not be completed:", error.message);
-  });
 }

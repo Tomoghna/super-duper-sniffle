@@ -8,6 +8,7 @@ import { validateJwtEnvironment } from "../../shared/auth.js";
 import { requireActiveMember, requireActiveStaff } from "../../shared/active-auth.js";
 import { pool } from "../../shared/db.js";
 import { asyncRoute, errorHandler, HttpError, notFoundHandler } from "../../shared/http.js";
+import { sendExpoPushNotifications } from "../../shared/expo-push.js";
 import { notifyMember } from "../../shared/member-notifications.js";
 
 validateJwtEnvironment();
@@ -271,6 +272,15 @@ app.post("/member/push-token", requireActiveMember, asyncRoute(async (req, res) 
   return res.status(204).end();
 }));
 
+app.delete("/member/push-token", requireActiveMember, asyncRoute(async (req, res) => {
+  const { token } = pushTokenSchema.parse(req.body);
+  await pool.query(
+    "DELETE FROM members.push_tokens WHERE member_id = $1 AND token = $2",
+    [req.member.id, token],
+  );
+  return res.status(204).end();
+}));
+
 app.get("/admin/notifications", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, type, title, body, data, created_at, read_at
@@ -300,6 +310,25 @@ app.patch("/admin/notifications/:notificationId/read", requireActiveStaff, async
   return res.json({ id: rows[0].id, readAt: rows[0].read_at });
 }));
 
+app.post("/admin/push-token", requireActiveStaff, asyncRoute(async (req, res) => {
+  const { token } = pushTokenSchema.parse(req.body);
+  await pool.query(
+    `INSERT INTO identity.admin_push_tokens (admin_id, token) VALUES ($1, $2)
+     ON CONFLICT (token) DO UPDATE SET admin_id = EXCLUDED.admin_id`,
+    [req.admin.id, token],
+  );
+  return res.status(204).end();
+}));
+
+app.delete("/admin/push-token", requireActiveStaff, asyncRoute(async (req, res) => {
+  const { token } = pushTokenSchema.parse(req.body);
+  await pool.query(
+    "DELETE FROM identity.admin_push_tokens WHERE admin_id = $1 AND token = $2",
+    [req.admin.id, token],
+  );
+  return res.status(204).end();
+}));
+
 app.get("/admin/announcements", requireActiveStaff, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT a.id, a.title, a.body, a.created_at, u.email AS author
@@ -323,9 +352,24 @@ app.post("/admin/announcements", requireActiveStaff, asyncRoute(async (req, res)
      VALUES ($1, $2, $3) RETURNING id, title, body, created_at`,
     [announcement.title, announcement.body, req.admin.id],
   );
+  const savedAnnouncement = rows[0];
+  void sendExpoPushNotifications(
+    pool,
+    `SELECT tokens.token
+     FROM members.push_tokens tokens
+     JOIN members.members members ON members.id = tokens.member_id
+     WHERE members.account_role = 'member' AND members.archived_at IS NULL`,
+    [],
+    {
+      title: savedAnnouncement.title,
+      body: savedAnnouncement.body,
+      data: { screen: "announcements", announcementId: savedAnnouncement.id },
+    },
+    (token) => pool.query("DELETE FROM members.push_tokens WHERE token = $1", [token]),
+  );
   return res.status(201).json({
-    ...rows[0],
-    createdAt: rows[0].created_at,
+    ...savedAnnouncement,
+    createdAt: savedAnnouncement.created_at,
     author: req.admin.email,
   });
 }));

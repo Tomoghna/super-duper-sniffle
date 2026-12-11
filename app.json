@@ -21,7 +21,8 @@
         {
           "motionPermission": "Fitness Zone uses your phone's motion sensors to track daily steps."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "ios": {
       "supportsTablet": false

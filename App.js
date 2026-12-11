@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, Linking, Pressable, SafeAreaView, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
+import * as Notifications from "expo-notifications";
 import { localDateKey } from "./src/data.js";
 import { getMemberStatus } from "./src/formatters.js";
 import AddMemberModal from "./src/components/AddMemberModal.jsx";
@@ -29,6 +30,7 @@ import {
   toClientPayment,
   toPlanPayload,
 } from "./src/api.js";
+import { registerForPushNotificationsAsync } from "./src/pushNotifications.js";
 import { palettes, ThemeContext } from "./src/theme.js";
 
 export default function App() {
@@ -60,8 +62,32 @@ export default function App() {
   const [editingPlanName, setEditingPlanName] = useState(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
+  const pushTokenRef = useRef(null);
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  useEffect(() => {
+    if (!accessToken || !userRole) return undefined;
+    let active = true;
+    const registerPushToken = async () => {
+      const token = await registerForPushNotificationsAsync();
+      if (!active || !token) return;
+      const endpoint = userRole === "member" ? "/api/member/push-token" : "/api/admin/push-token";
+      await apiRequest(endpoint, accessToken, { method: "POST", body: { token } });
+      if (active) pushTokenRef.current = token;
+    };
+    void registerPushToken().catch((error) => {
+      console.error("Could not enable push notifications:", error.message);
+    });
+    return () => { active = false; };
+  }, [accessToken, userRole]);
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(() => {
+      setLoadAttempt((current) => current + 1);
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     if (!accessToken) return undefined;
@@ -165,6 +191,14 @@ export default function App() {
   }
 
   function signOut() {
+    const token = pushTokenRef.current;
+    if (accessToken && userRole && token) {
+      const endpoint = userRole === "member" ? "/api/member/push-token" : "/api/admin/push-token";
+      void apiRequest(endpoint, accessToken, { method: "DELETE", body: { token } }).catch((error) => {
+        console.error("Could not unregister the push notification token:", error.message);
+      });
+    }
+    pushTokenRef.current = null;
     setAccessToken(null);
     setUserRole(null);
     setMembers([]);
