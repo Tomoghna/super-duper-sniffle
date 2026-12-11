@@ -1,0 +1,199 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      TZ: Asia/Kolkata
+    volumes:
+      - fitness_zone_db:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - backend
+
+  identity:
+    build: ./backend
+    image: fitness-zone-backend:local
+    command: ["node", "src/services/identity/index.js"]
+    restart: unless-stopped
+    environment:
+      PORT: 4101
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set BOOTSTRAP_ADMIN_EMAIL in backend/.env}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in backend/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4101/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  members:
+    build: ./backend
+    image: fitness-zone-backend:local
+    command: ["node", "src/services/members/index.js"]
+    restart: unless-stopped
+    environment:
+      PORT: 4102
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN in backend/.env}
+      PHOTO_ENCRYPTION_KEY: ${PHOTO_ENCRYPTION_KEY:?Set PHOTO_ENCRYPTION_KEY in backend/.env}
+      PHOTO_STORAGE_DIR: /var/lib/fitness-zone/member-photos
+    volumes:
+      - fitness_zone_photos:/var/lib/fitness-zone/member-photos
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4102/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  attendance:
+    build: ./backend
+    image: fitness-zone-backend:local
+    command: ["node", "src/services/attendance/index.js"]
+    restart: unless-stopped
+    environment:
+      PORT: 4103
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      TZ: Asia/Kolkata
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4103/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  member-portal:
+    build: ./backend
+    image: fitness-zone-backend:local
+    command: ["node", "src/services/member-portal/index.js"]
+    restart: unless-stopped
+    environment:
+      PORT: 4105
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      TZ: Asia/Kolkata
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4105/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  billing:
+    build: ./backend
+    image: fitness-zone-backend:local
+    command: ["node", "src/services/billing/index.js"]
+    restart: unless-stopped
+    environment:
+      PORT: 4104
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in backend/.env}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in backend/.env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Set SERVICE_TOKEN in backend/.env}
+      MEMBERS_SERVICE_URL: http://members:4102
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      members:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4104/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  gateway:
+    build: ./backend
+    image: fitness-zone-backend:local
+    command: ["node", "src/services/gateway/index.js"]
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      API_PORT: ${API_PORT:-4000}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      IDENTITY_SERVICE_URL: http://identity:4101
+      MEMBERS_SERVICE_URL: http://members:4102
+      MEMBER_PORTAL_SERVICE_URL: http://member-portal:4105
+      ATTENDANCE_SERVICE_URL: http://attendance:4103
+      BILLING_SERVICE_URL: http://billing:4104
+    ports:
+      - "${API_PORT:-4000}:4000"
+    depends_on:
+      identity:
+        condition: service_healthy
+      members:
+        condition: service_healthy
+      attendance:
+        condition: service_healthy
+      member-portal:
+        condition: service_healthy
+      billing:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+volumes:
+  fitness_zone_db:
+  fitness_zone_photos:
+
+networks:
+  backend:
+    driver: bridge

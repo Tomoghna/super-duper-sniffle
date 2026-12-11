@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Fitness Zone",
+    "slug": "fitness-zone",
+    "description": "fight for fitness",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Fitness Zone uses selected photos for member profile and Aadhaar images.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Fitness Zone uses your phone's motion sensors to track daily steps."
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.formfunction.gymadmin",
+      "permissions": ["android.permission.ACTIVITY_RECOGNITION"]
+    }
+  }
+}

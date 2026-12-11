@@ -1,0 +1,28 @@
+{
+  "name": "fitness-zone-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start:gateway": "node src/services/gateway/index.js",
+    "start:identity": "node src/services/identity/index.js",
+    "start:members": "node src/services/members/index.js",
+    "start:attendance": "node src/services/attendance/index.js",
+    "start:billing": "node src/services/billing/index.js"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.2",
+    "cors": "2.8.5",
+    "dotenv": "16.6.1",
+    "express": "5.1.0",
+    "express-rate-limit": "8.1.0",
+    "file-type": "20.5.0",
+    "helmet": "8.1.0",
+    "http-proxy-middleware": "3.0.5",
+    "jsonwebtoken": "9.0.2",
+    "multer": "2.0.2",
+    "pg": "8.16.3",
+    "qrcode": "1.5.4",
+    "zod": "3.25.76"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.local
+.expo/
+web-build/
+expo-env.d.ts
+.env
+.env.*
+!.env.example
+backend/.env
+!backend/.env.example
+backend/storage/

@@ -1,2 +1,71 @@
-# super-duper-sniffle
-a gym management and attendance system
+# Fitness Zone
+
+fight for fitness
+
+Fitness Zone is an Expo/React Native gym app with separate admin and member experiences, backed by a Docker Compose deployment with a REST gateway, identity, member, attendance, billing, and member-portal services, and PostgreSQL. The backend is intended to run on the gym's server.
+
+## Start the backend
+
+Requires Docker Engine with Docker Compose.
+
+1. Copy `backend/.env.example` to `backend/.env`.
+2. Replace the example values. Use unique random values for `POSTGRES_PASSWORD`, `JWT_SECRET`, and `SERVICE_TOKEN`. Generate `PHOTO_ENCRYPTION_KEY` with `openssl rand -base64 32`. Set a bootstrap admin email and a password of at least 12 characters.
+3. Start the services:
+
+   ```sh
+   docker compose --env-file backend/.env up --build -d
+   ```
+
+The API gateway is available on port `4000`. Only the gateway port is published to the host; PostgreSQL and the internal services remain on the private Docker network. The first database start creates the schemas and three sample plans. The bootstrap admin is created once and is not reset when the containers restart.
+
+The PostgreSQL data and encrypted member photos are persisted in Docker volumes. Back up both volumes and keep a secure backup of `PHOTO_ENCRYPTION_KEY`; without that key, stored photos cannot be decrypted.
+
+## Connect Expo Go
+
+1. Copy `.env.example` to `.env`.
+2. Set `EXPO_PUBLIC_API_URL` to an address that the phone can reach, for example `http://192.168.1.25:4000` on a reachable LAN or an HTTPS Cloudflare Tunnel URL.
+3. Install and start the mobile app:
+
+   ```sh
+   npm install
+   npm start
+   ```
+
+For WSL, `npx expo start --tunnel` can make the Expo app bundle reachable, but it does not tunnel the backend. If the Expo CLI cannot create its managed tunnel, use its ngrok tunnel option (`npx expo start --tunnel ngrok`) or connect over a reachable LAN. In either case, configure `EXPO_PUBLIC_API_URL` with a separate address the phone can reach. When using Cloudflare Tunnel, route only to the API gateway on port `4000`; do not expose the database or internal service ports.
+
+## Backend capabilities
+
+- Admin sign-in with a bootstrap administrator, hashed password, and 12-hour JWT.
+- Member creation, listing, suspension, restoration, and plan assignment.
+- Passport/Aadhaar photo upload with image type and size validation. Photos are encrypted at rest and served only through authenticated API requests.
+- Membership plan create, edit, list, and removal. Plan edits apply to future enrollments; existing memberships retain their plan and expiry. Pending cash payments keep the price and duration captured when recorded.
+- Attendance check-in and check-out with duplicate same-day check-in prevention.
+- Cash payments remain pending until an administrator verifies them. Verification updates membership expiry exactly once, including if a request is retried.
+- Razorpay online membership payments, verified server-side before extending a membership.
+- Member sign-in with a profile, membership QR card, payments, visit history, payment and check-in/out notifications, read-only announcements, and a group chat with a server-enforced 10-minute posting limit.
+- Member wellness tools for phone pedometer step counts, general diet guidance, and daily food calorie logging.
+
+The Expo app keeps the access token in memory and requires a new sign-in after it restarts. Administrators can create member accounts and post announcements. Members sign in with their provisioned email and password. Member, plan, attendance, and payment data is loaded from PostgreSQL; it is no longer seeded into the app's local state.
+
+## API outline
+
+All routes except login and health checks require `Authorization: Bearer <token>`.
+
+- `POST /api/auth/login`
+- `GET|POST /api/members`; `PATCH /api/members/:id/suspend`; `PATCH /api/members/:id/restore`
+- `GET|POST /api/plans`; `PATCH|DELETE /api/plans/:name`
+- `GET /api/attendance`; `POST /api/attendance/check-in`; `PATCH /api/attendance/:visitId/check-out`
+- `GET /api/payments`; `POST /api/payments/cash`; `POST /api/payments/:id/verify`
+- `GET|POST /api/admin/announcements`
+- Authenticated member endpoints under `/api/member/` for profile, attendance, plans, payments, card QR, announcements, chat, notifications, steps, and food logs.
+- `POST /api/member/payments/orders` starts an online membership payment. Configure Razorpay credentials and set `PUBLIC_API_URL` to the publicly reachable HTTPS gateway URL in `backend/.env`.
+
+Health checks are available at `/health`.
+
+## Current scope and security notes
+
+The gateway, identity, members, attendance, billing, and member-portal services are separate containers, using service-owned PostgreSQL schemas in one database for this initial gym-hosted deployment. Configure `CORS_ORIGINS` if a browser-based client is added. Native Expo requests do not require browser CORS.
+
+Razorpay checkout requires the gym's own Razorpay credentials and public HTTPS gateway URL. The phone step counter uses the operating system pedometer interface exposed through Expo Sensors; availability and permissions vary by device. No Aadhaar number is collected or stored. Cloudflare Tunnel provisioning and ESP32/fingerprint device ingestion are not included.
+
+For local development, set `CORS_ORIGINS` to the exact browser origin(s), start the backend, then run Expo. Never commit `backend/.env` or the root `.env`; both are ignored by Git.
