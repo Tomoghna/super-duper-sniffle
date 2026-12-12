@@ -8,7 +8,7 @@ import SectionCard from "../components/SectionCard.jsx";
 import StatCard from "../components/StatCard.jsx";
 import { useAppTheme } from "../theme.js";
 
-export default function AttendanceScreen({ members, attendance, onCheckin, onCheckOut }) {
+export default function AttendanceScreen({ members, attendance, onCheckin, onCheckOut, onScanMember }) {
   const { colors } = useAppTheme();
   const styles = makeStyles(colors);
   const today = localDateKey(new Date());
@@ -21,9 +21,14 @@ export default function AttendanceScreen({ members, attendance, onCheckin, onChe
         <StatCard label="Today's check-ins" value={todaysEntries.length} note="Visits today" icon="◷" tone="blue" />
         <StatCard label="Device status" value="Offline" note="ESP32 not connected" icon="⌁" tone="peach" />
       </View>
-      <Pressable onPress={onCheckin} style={styles.checkinButton} accessibilityRole="button">
-        <Text style={styles.checkinGlyph}>＋</Text><Text style={styles.checkinText}>Record a check-in</Text>
-      </Pressable>
+      <View style={styles.actions}>
+        <Pressable onPress={onScanMember} style={styles.scanButton} accessibilityRole="button">
+          <Text style={styles.scanText}>▦  Scan member QR</Text>
+        </Pressable>
+        <Pressable onPress={onCheckin} style={styles.checkinButton} accessibilityRole="button">
+          <Text style={styles.checkinGlyph}>＋</Text><Text style={styles.checkinText}>Manual check-in</Text>
+        </Pressable>
+      </View>
       <SectionCard title="Today's visits" action={`${todaysEntries.length} CHECK-INS`}>
         {todaysEntries.length ? todaysEntries.map((entry) => {
           const member = memberById.get(entry.memberId);
@@ -59,7 +64,10 @@ function makeStyles(colors) {
   return StyleSheet.create({
   content: { padding: 18, paddingBottom: 26 },
   stats: { flexDirection: "row", gap: 10, marginBottom: 13 },
-  checkinButton: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 14, borderRadius: 11, backgroundColor: colors.darkSurface },
+  actions: { flexDirection: "row", gap: 8, marginBottom: 14 },
+  scanButton: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 7, borderRadius: 11, backgroundColor: colors.accent },
+  scanText: { color: colors.darkSurface, fontSize: 10, fontWeight: "700" },
+  checkinButton: { flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 5, borderRadius: 11, backgroundColor: colors.darkSurface },
   checkinGlyph: { color: colors.accent, fontSize: 19, fontWeight: "500" },
   checkinText: { color: colors.darkText, fontSize: 12, fontWeight: "700" },
   visitCard: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },

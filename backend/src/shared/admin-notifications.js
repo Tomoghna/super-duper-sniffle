@@ -1,4 +1,5 @@
 import { sendExpoPushNotifications } from "./expo-push.js";
+import { sendNotificationEmails } from "./email.js";
 
 export async function notifyAdmins(database, notification) {
   try {
@@ -30,6 +31,12 @@ export async function notifyAdmins(database, notification) {
           "DELETE FROM identity.admin_push_tokens WHERE token = $1",
           [token],
         ),
+      );
+      void sendNotificationEmails(
+        database,
+        "SELECT email FROM identity.admin_users WHERE id = ANY($1::uuid[])",
+        [adminIds],
+        notification,
       );
     }
   } catch (error) {

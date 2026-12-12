@@ -1,10 +1,11 @@
 import React from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { formatCurrency, formatDate } from "../formatters.js";
 import BottomNotice from "../components/BottomNotice.jsx";
 import ScreenTitle from "../components/ScreenTitle.jsx";
 import SectionCard from "../components/SectionCard.jsx";
 import StatCard from "../components/StatCard.jsx";
+import { confirmAction } from "../confirmAction.js";
 import { useAppTheme } from "../theme.js";
 
 export default function PaymentsScreen({ members, payments, onRecordCash, onVerifyCash }) {
@@ -24,13 +25,12 @@ export default function PaymentsScreen({ members, payments, onRecordCash, onVeri
   });
 
   function confirmCash(payment, member) {
-    Alert.alert(
+    confirmAction(
       "Verify cash payment?",
       `Confirm ${formatCurrency(payment.amount)} cash received from ${member.name} for the ${payment.plan} plan? Their membership will be updated.`,
-      [
-        { text: "Not yet", style: "cancel" },
-        { text: "Verify & activate", onPress: () => onVerifyCash(payment) },
-      ],
+      "Verify & activate",
+      () => onVerifyCash(payment),
+      { cancelLabel: "Not yet" },
     );
   }
 

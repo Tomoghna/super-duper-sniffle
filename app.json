@@ -3,6 +3,7 @@
     "name": "Fitness Zone",
     "slug": "fitness-zone",
     "description": "fight for fitness",
+    "platforms": ["ios", "android", "web"],
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -22,8 +23,19 @@
           "motionPermission": "Fitness Zone uses your phone's motion sensors to track daily steps."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Fitness Zone uses the camera to scan member membership QR codes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
     ],
+    "web": {
+      "bundler": "metro"
+    },
     "ios": {
       "supportsTablet": false
     },

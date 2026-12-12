@@ -20,7 +20,7 @@ app.use(cors({
     return callback(null, false);
   },
   allowedHeaders: ["Content-Type", "Authorization"],
-  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 }));
 app.use(rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -69,6 +69,8 @@ app.use((req, res, next) => {
   const route = serviceTargets.find((item) => req.path.startsWith(item.prefix));
   if (!route) return notFoundHandler(req, res);
   if ((req.method === "POST" && req.path === "/api/auth/login")
+    || (req.method === "POST" && req.path === "/api/auth/password-reset/request")
+    || (req.method === "POST" && req.path === "/api/auth/password-reset/complete")
     || (req.method === "POST" && req.path === "/api/payments/razorpay/verify")
     || (req.method === "GET" && req.path.startsWith("/checkout/"))) {
     return proxy(req, res, next);

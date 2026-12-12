@@ -1,4 +1,5 @@
 import { sendExpoPushNotifications } from "./expo-push.js";
+import { sendNotificationEmails } from "./email.js";
 
 export async function notifyMember(database, notification) {
   const result = await database.query(
@@ -30,5 +31,11 @@ export async function notifyMember(database, notification) {
       "DELETE FROM members.push_tokens WHERE member_id = $1 AND token = $2",
       [notification.memberId, token],
     ),
+  );
+  void sendNotificationEmails(
+    database,
+    "SELECT email FROM members.members WHERE id = $1 AND archived_at IS NULL",
+    [notification.memberId],
+    notification,
   );
 }

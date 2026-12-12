@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { formatDate, getMemberStatus } from "../formatters.js";
 import { useApiSession } from "../api.js";
+import AuthenticatedImage from "./AuthenticatedImage.jsx";
+import { confirmAction } from "../confirmAction.js";
 import { useAppTheme } from "../theme.js";
 import ModalFrame from "./ModalFrame.jsx";
 import SetMemberPasswordModal from "./SetMemberPasswordModal.jsx";
@@ -30,35 +32,31 @@ export default function MemberDetailsModal({
   const canSuspend = status !== "Expired" && !isSuspended;
 
   function confirmSuspend() {
-    Alert.alert(
+    confirmAction(
       "Suspend membership?",
       "This member will not be eligible for check-ins. Their expiry date will continue counting down.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Suspend", style: "destructive", onPress: () => onSuspend(member.id) },
-      ],
+      "Suspend",
+      () => onSuspend(member.id),
+      { destructive: true },
     );
   }
 
   function confirmRestore() {
-    Alert.alert(
+    confirmAction(
       "Restore membership?",
       "The original expiry date is unchanged. If it has passed, the membership will remain expired.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Restore", onPress: () => onRestore(member.id) },
-      ],
+      "Restore",
+      () => onRestore(member.id),
     );
   }
 
   function confirmDelete() {
-    Alert.alert(
+    confirmAction(
       "Delete member account?",
       "This archives the account and prevents sign-in. Payment and attendance history will be retained.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete member", style: "destructive", onPress: () => onDelete(member.id) },
-      ],
+      "Delete member",
+      () => onDelete(member.id),
+      { destructive: true },
     );
   }
 
@@ -208,7 +206,7 @@ function Photo({ label, uri }) {
     <View style={styles.photoRow}>
       <Text style={styles.photoLabel}>{label}</Text>
       {uri
-        ? <Image source={{ uri, headers: token ? { Authorization: `Bearer ${token}` } : undefined }} style={styles.photo} resizeMode="cover" accessibilityLabel={label} />
+        ? <AuthenticatedImage uri={uri} token={token} style={styles.photo} accessibilityLabel={label} />
         : <Text style={styles.photoMissing}>Not provided</Text>}
     </View>
   );

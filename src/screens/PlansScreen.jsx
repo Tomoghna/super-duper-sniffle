@@ -1,8 +1,9 @@
 import React from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { formatCurrency, getMemberStatus } from "../formatters.js";
 import BottomNotice from "../components/BottomNotice.jsx";
 import ScreenTitle from "../components/ScreenTitle.jsx";
+import { confirmAction } from "../confirmAction.js";
 import { useAppTheme } from "../theme.js";
 
 export default function PlansScreen({ members, plans, onAddPlan, onEditPlan, onRemovePlan }) {
@@ -10,13 +11,12 @@ export default function PlansScreen({ members, plans, onAddPlan, onEditPlan, onR
   const styles = makeStyles(colors);
 
   function confirmRemove(plan) {
-    Alert.alert(
+    confirmAction(
       `Remove ${plan.name}?`,
       "Existing member and payment records will keep their saved plan details. This plan will no longer be available for new memberships.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Remove plan", style: "destructive", onPress: () => onRemovePlan(plan.name) },
-      ],
+      "Remove plan",
+      () => onRemovePlan(plan.name),
+      { destructive: true },
     );
   }
 

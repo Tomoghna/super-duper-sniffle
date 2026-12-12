@@ -9,6 +9,7 @@ import { requireActiveMember, requireActiveStaff } from "../../shared/active-aut
 import { pool } from "../../shared/db.js";
 import { asyncRoute, errorHandler, HttpError, notFoundHandler } from "../../shared/http.js";
 import { sendExpoPushNotifications } from "../../shared/expo-push.js";
+import { sendNotificationEmails } from "../../shared/email.js";
 import { notifyMember } from "../../shared/member-notifications.js";
 
 validateJwtEnvironment();
@@ -366,6 +367,12 @@ app.post("/admin/announcements", requireActiveStaff, asyncRoute(async (req, res)
       data: { screen: "announcements", announcementId: savedAnnouncement.id },
     },
     (token) => pool.query("DELETE FROM members.push_tokens WHERE token = $1", [token]),
+  );
+  void sendNotificationEmails(
+    pool,
+    "SELECT email FROM members.members WHERE account_role = 'member' AND archived_at IS NULL",
+    [],
+    { title: savedAnnouncement.title, body: savedAnnouncement.body },
   );
   return res.status(201).json({
     ...savedAnnouncement,

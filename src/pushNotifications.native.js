@@ -40,3 +40,7 @@ export async function registerForPushNotificationsAsync() {
   const result = await Notifications.getExpoPushTokenAsync({ projectId });
   return result.data;
 }
+
+export function addNotificationResponseListener(listener) {
+  return Notifications.addNotificationResponseReceivedListener(listener);
+}

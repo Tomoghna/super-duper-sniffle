@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pedometer } from "expo-sensors";
 import { apiRequest } from "../api.js";
 import ScreenTitle from "../components/ScreenTitle.jsx";
@@ -33,6 +33,10 @@ export default function MemberWellnessScreen({ token, onError, onNotice }) {
   }
 
   async function syncSteps() {
+    if (Platform.OS === "web") {
+      setStepStatus("Phone step counting is available in the Fitness Zone mobile app.");
+      return;
+    }
     try {
       const available = await Pedometer.isAvailableAsync();
       if (!available) {

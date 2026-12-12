@@ -1,7 +1,8 @@
 import React from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { API_BASE_URL } from "../api.js";
 import { formatDate } from "../formatters.js";
+import AuthenticatedImage from "../components/AuthenticatedImage.jsx";
 import ScreenTitle from "../components/ScreenTitle.jsx";
 import { useAppTheme } from "../theme.js";
 
@@ -27,7 +28,7 @@ export default function MemberProfileScreen({ member, token, onSignOut }) {
           <View><Text style={styles.cardLabel}>VALID UNTIL</Text><Text style={styles.cardValue}>{formatDate(member.expires, dateOptions)}</Text></View>
         </View>
         {qrUrl
-          ? <Image source={{ uri: qrUrl, headers: { Authorization: `Bearer ${token}` } }} style={styles.qr} resizeMode="contain" accessibilityLabel="Membership access QR code" />
+            ? <AuthenticatedImage uri={qrUrl} token={token} style={styles.qr} resizeMode="contain" accessibilityLabel="Membership access QR code" />
           : <View style={styles.qrPlaceholder}><Text style={styles.qrHint}>Card QR is unavailable.</Text></View>}
         <Text style={styles.qrHint}>Show this QR at the gym. It contains a member reference only, not your personal details.</Text>
       </View>

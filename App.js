@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppState, Linking, Pressable, SafeAreaView, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
-import * as Notifications from "expo-notifications";
+import { AppState, Linking, Platform, Pressable, SafeAreaView, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { localDateKey } from "./src/data.js";
 import { getMemberStatus } from "./src/formatters.js";
 import AddMemberModal from "./src/components/AddMemberModal.jsx";
@@ -17,6 +16,7 @@ import DashboardScreen from "./src/screens/DashboardScreen.jsx";
 import MembersScreen from "./src/screens/MembersScreen.jsx";
 import PaymentsScreen from "./src/screens/PaymentsScreen.jsx";
 import PlansScreen from "./src/screens/PlansScreen.jsx";
+import MemberScannerScreen from "./src/screens/MemberScannerScreen.jsx";
 import MemberCommunityScreen from "./src/member/MemberCommunityScreen.jsx";
 import MemberHomeScreen from "./src/member/MemberHomeScreen.jsx";
 import MemberPaymentsScreen from "./src/member/MemberPaymentsScreen.jsx";
@@ -30,7 +30,7 @@ import {
   toClientPayment,
   toPlanPayload,
 } from "./src/api.js";
-import { registerForPushNotificationsAsync } from "./src/pushNotifications.js";
+import { addNotificationResponseListener, registerForPushNotificationsAsync } from "./src/pushNotifications";
 import { palettes, ThemeContext } from "./src/theme.js";
 
 export default function App() {
@@ -83,7 +83,7 @@ export default function App() {
   }, [accessToken, userRole]);
 
   useEffect(() => {
-    const subscription = Notifications.addNotificationResponseReceivedListener(() => {
+    const subscription = addNotificationResponseListener(() => {
       setLoadAttempt((current) => current + 1);
     });
     return () => subscription.remove();
@@ -235,11 +235,11 @@ export default function App() {
     const aadhaarPhotoUri = memberDetails.aadhaarPhotoUri;
     delete memberDetails.passportPhotoUri;
     delete memberDetails.aadhaarPhotoUri;
-    formData.append("member", JSON.stringify(memberDetails));
-    if (passportPhotoUri) formData.append("passportPhoto", imageUploadFile(passportPhotoUri, "passport"));
-    if (aadhaarPhotoUri) formData.append("aadhaarPhoto", imageUploadFile(aadhaarPhotoUri, "aadhaar"));
 
     try {
+      formData.append("member", JSON.stringify(memberDetails));
+      if (passportPhotoUri) formData.append("passportPhoto", await imageUploadFile(passportPhotoUri, "passport"));
+      if (aadhaarPhotoUri) formData.append("aadhaarPhoto", await imageUploadFile(aadhaarPhotoUri, "aadhaar"));
       const saved = toClientMember(await apiRequest("/api/members", accessToken, { method: "POST", body: formData }));
       setMembers((current) => [saved, ...current]);
       setAddMemberVisible(false);
@@ -333,8 +333,10 @@ export default function App() {
       setAttendance((current) => current.map((item) => item.id === normalized.id ? normalized : item));
       const member = members.find((item) => item.id === entry.memberId);
       showToast(`${member?.name || "Member"} checked out at ${normalized.checkoutTime}.`);
+      return true;
     } catch (error) {
       handleApiError(error);
+      return false;
     }
   }
 
@@ -543,7 +545,21 @@ export default function App() {
           />
         );
       case "attendance":
-        return <AttendanceScreen members={members} attendance={attendance} onCheckin={openCheckin} onCheckOut={recordCheckout} />;
+        return <AttendanceScreen
+          members={members}
+          attendance={attendance}
+          onCheckin={openCheckin}
+          onCheckOut={recordCheckout}
+          onScanMember={() => setScreen("scanner")}
+        />;
+      case "scanner":
+        return <MemberScannerScreen
+          members={members}
+          attendance={attendance}
+          onBack={() => setScreen("attendance")}
+          onCheckin={recordCheckin}
+          onCheckOut={recordCheckout}
+        />;
       case "plans":
         return (
           <PlansScreen
@@ -607,7 +623,7 @@ export default function App() {
                     />
                     : null}
                   <View style={styles.screen}>{renderScreen()}</View>
-                  <BottomTabBar activeTab={screen} onChange={setScreen} memberMode={userRole === "member"} />
+                  <BottomTabBar activeTab={screen === "scanner" ? "attendance" : screen} onChange={setScreen} memberMode={userRole === "member"} />
                   {userRole !== "member" && <>
                     <AddMemberModal visible={addMemberVisible} plans={membershipPlans} onClose={() => setAddMemberVisible(false)} onSave={addMember} />
                     <CashPaymentModal visible={cashPaymentVisible} members={members} plans={membershipPlans} onClose={() => setCashPaymentVisible(false)} onSave={recordCashPayment} />
@@ -636,7 +652,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  screen: { flex: 1 },
+  screen: { flex: 1, width: "100%", maxWidth: 1200, alignSelf: "center" },
   statusScreen: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   statusTitle: { fontSize: 17, fontWeight: "700", textAlign: "center" },
   statusMessage: { fontSize: 11, lineHeight: 16, textAlign: "center", marginTop: 8 },
@@ -646,14 +662,25 @@ const styles = StyleSheet.create({
   signOutText: { fontSize: 10, fontWeight: "600" },
 });
 
-function imageUploadFile(uri, name) {
-  const extension = uri.split(".").pop()?.split(/[?#]/)[0].toLowerCase();
+async function imageUploadFile(uri, name) {
   const mimeTypes = {
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
     png: "image/png",
     webp: "image/webp",
   };
-  const type = mimeTypes[extension] || "image/jpeg";
-  return { uri, name: `${name}.${extension || "jpg"}`, type };
+  const uriExtension = uri.split(/[?#]/)[0].split("/").pop()?.split(".").pop()?.toLowerCase();
+  const extension = mimeTypes[uriExtension] ? uriExtension : "jpg";
+  if (Platform.OS === "web") {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error("Could not read the selected member photo.");
+    const blob = await response.blob();
+    const type = blob.type || mimeTypes[extension];
+    if (!["image/jpeg", "image/png", "image/webp"].includes(type)) {
+      throw new Error("Choose a JPEG, PNG, or WebP member photo.");
+    }
+    const fileExtension = Object.entries(mimeTypes).find(([, mimeType]) => mimeType === type)?.[0] || extension;
+    return new File([blob], `${name}.${fileExtension}`, { type });
+  }
+  return { uri, name: `${name}.${extension}`, type: mimeTypes[extension] };
 }
