@@ -240,12 +240,14 @@ export default function App() {
     try {
       formData.append("member", JSON.stringify(memberDetails));
       if (passportPhotoUri) {
-        const { blob, filename } = await imageUploadFile(passportPhotoUri, "passport");
-        formData.append("passportPhoto", blob, filename);
+        const { part, filename } = await imageUploadFile(passportPhotoUri, "passport");
+        if (Platform.OS === "web") formData.append("passportPhoto", part, filename);
+        else formData.append("passportPhoto", part);
       }
       if (aadhaarPhotoUri) {
-        const { blob, filename } = await imageUploadFile(aadhaarPhotoUri, "aadhaar");
-        formData.append("aadhaarPhoto", blob, filename);
+        const { part, filename } = await imageUploadFile(aadhaarPhotoUri, "aadhaar");
+        if (Platform.OS === "web") formData.append("aadhaarPhoto", part, filename);
+        else formData.append("aadhaarPhoto", part);
       }
       const saved = toClientMember(await apiRequest("/api/members", accessToken, { method: "POST", body: formData }));
       setMembers((current) => [saved, ...current]);
@@ -687,7 +689,7 @@ async function imageUploadFile(uri, name) {
       throw new Error("Choose a JPEG, PNG, or WebP member photo.");
     }
     const fileExtension = Object.entries(mimeTypes).find(([, mimeType]) => mimeType === type)?.[0] || extension;
-    return { blob, filename: `${name}.${fileExtension}` };
+    return { part: blob, filename: `${name}.${fileExtension}` };
   }
   const file = new ExpoFile(uri);
   if (!file.exists) throw new Error("Could not read the selected member photo.");
@@ -696,6 +698,12 @@ async function imageUploadFile(uri, name) {
     throw new Error("Choose a JPEG, PNG, or WebP member photo.");
   }
   const fileExtension = Object.entries(mimeTypes).find(([, mimeType]) => mimeType === type)?.[0] || extension;
-  const blob = new Blob([await file.bytes()], { type });
-  return { blob, filename: `${name}.${fileExtension}` };
+  return {
+    part: {
+      name: `${name}.${fileExtension}`,
+      type,
+      bytes: () => file.bytes(),
+    },
+    filename: `${name}.${fileExtension}`,
+  };
 }
