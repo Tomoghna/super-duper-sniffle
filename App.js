@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, Linking, Platform, Pressable, SafeAreaView, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { File as ExpoFile } from "expo-file-system";
 import { localDateKey } from "./src/data.js";
 import { getMemberStatus } from "./src/formatters.js";
 import AddMemberModal from "./src/components/AddMemberModal.jsx";
@@ -238,8 +239,14 @@ export default function App() {
 
     try {
       formData.append("member", JSON.stringify(memberDetails));
-      if (passportPhotoUri) formData.append("passportPhoto", await imageUploadFile(passportPhotoUri, "passport"));
-      if (aadhaarPhotoUri) formData.append("aadhaarPhoto", await imageUploadFile(aadhaarPhotoUri, "aadhaar"));
+      if (passportPhotoUri) {
+        const { blob, filename } = await imageUploadFile(passportPhotoUri, "passport");
+        formData.append("passportPhoto", blob, filename);
+      }
+      if (aadhaarPhotoUri) {
+        const { blob, filename } = await imageUploadFile(aadhaarPhotoUri, "aadhaar");
+        formData.append("aadhaarPhoto", blob, filename);
+      }
       const saved = toClientMember(await apiRequest("/api/members", accessToken, { method: "POST", body: formData }));
       setMembers((current) => [saved, ...current]);
       setAddMemberVisible(false);
@@ -680,7 +687,15 @@ async function imageUploadFile(uri, name) {
       throw new Error("Choose a JPEG, PNG, or WebP member photo.");
     }
     const fileExtension = Object.entries(mimeTypes).find(([, mimeType]) => mimeType === type)?.[0] || extension;
-    return new File([blob], `${name}.${fileExtension}`, { type });
+    return { blob, filename: `${name}.${fileExtension}` };
   }
-  return { uri, name: `${name}.${extension}`, type: mimeTypes[extension] };
+  const file = new ExpoFile(uri);
+  if (!file.exists) throw new Error("Could not read the selected member photo.");
+  const type = file.type || mimeTypes[extension];
+  if (!["image/jpeg", "image/png", "image/webp"].includes(type)) {
+    throw new Error("Choose a JPEG, PNG, or WebP member photo.");
+  }
+  const fileExtension = Object.entries(mimeTypes).find(([, mimeType]) => mimeType === type)?.[0] || extension;
+  const blob = new Blob([await file.bytes()], { type });
+  return { blob, filename: `${name}.${fileExtension}` };
 }
